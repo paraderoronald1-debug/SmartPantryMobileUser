@@ -12,8 +12,11 @@ class AuthScreen extends ConsumerStatefulWidget {
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   final formKey = GlobalKey<FormState>();
+
   final email = TextEditingController(text: 'admin@smartpantry.app');
+
   final password = TextEditingController(text: 'password123');
+
   bool register = false;
   bool loading = false;
 
@@ -68,14 +71,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ],
                     ),
+
                     const SizedBox(height: 26),
+
                     Text(
                       register ? 'Create household account' : 'Welcome back',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+
                     const SizedBox(height: 18),
+
                     TextFormField(
                       controller: email,
                       keyboardType: TextInputType.emailAddress,
@@ -83,11 +90,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         labelText: 'Email',
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
-                      validator: (value) => value != null && value.contains('@')
-                          ? null
-                          : 'Enter a valid email.',
+                      validator: (value) {
+                        if (value == null || !value.contains('@')) {
+                          return 'Enter a valid email.';
+                        }
+
+                        return null;
+                      },
                     ),
+
                     const SizedBox(height: 12),
+
                     TextFormField(
                       controller: password,
                       obscureText: true,
@@ -95,11 +108,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         labelText: 'Password',
                         prefixIcon: Icon(Icons.lock_outline),
                       ),
-                      validator: (value) => value != null && value.length >= 8
-                          ? null
-                          : 'Use at least 8 characters.',
+                      validator: (value) {
+                        if (value == null || value.length < 8) {
+                          return 'Use at least 8 characters.';
+                        }
+
+                        return null;
+                      },
                     ),
+
                     const SizedBox(height: 18),
+
                     FilledButton(
                       onPressed: loading ? null : submit,
                       style: FilledButton.styleFrom(
@@ -112,18 +131,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             )
                           : Text(register ? 'Register' : 'Log In'),
                     ),
+
                     const SizedBox(height: 10),
-                    Row(
+
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 10,
                       children: [
                         TextButton(
-                          onPressed: () => setState(() => register = !register),
+                          onPressed: () {
+                            setState(() {
+                              register = !register;
+                            });
+                          },
                           child: Text(
                             register
                                 ? 'Use existing account'
                                 : 'Create account',
                           ),
                         ),
-                        const Spacer(),
                         TextButton(
                           onPressed: resetPassword,
                           child: const Text('Forgot password'),
@@ -141,31 +169,62 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> submit() async {
-    if (!formKey.currentState!.validate()) return;
-    setState(() => loading = true);
+    if (!formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() {
+      loading = true;
+    });
+
     try {
       final auth = ref.read(authServiceProvider);
+
       if (register) {
-        await auth.register(email.text, password.text);
+        await auth.register(
+          email: email.text.trim(),
+          password: password.text.trim(),
+        );
+
+        showMessage('Account created successfully.');
       } else {
-        await auth.signIn(email.text, password.text);
+        await auth.signIn(
+          email: email.text.trim(),
+          password: password.text.trim(),
+        );
+
+        showMessage('Logged in successfully.');
       }
-      if (!mounted) return;
-      ref.read(sessionProvider.notifier).set(true);
+
+      if (!mounted) {
+        return;
+      }
     } catch (error) {
       showMessage(error.toString());
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() {
+          loading = false;
+        });
+      }
     }
   }
 
   Future<void> resetPassword() async {
-    await ref.read(authServiceProvider).resetPassword(email.text);
-    showMessage('Password reset email sent when Firebase Auth is configured.');
+    try {
+      await ref.read(authServiceProvider).resetPassword(email.text.trim());
+
+      showMessage('Password reset request sent.');
+    } catch (error) {
+      showMessage(error.toString());
+    }
   }
 
   void showMessage(String message) {
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
+
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));

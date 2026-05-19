@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/notification_model.dart';
 import '../models/pantry_item.dart';
+import '../providers/analytics_providers.dart';
 import '../providers/app_providers.dart';
+import '../providers/notification_providers.dart';
+import '../providers/pantry_providers.dart';
 import '../widgets/dashboard_card.dart';
 import '../widgets/section_card.dart';
-import '../widgets/skeleton_loader.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -14,13 +16,17 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final pantry = ref.watch(pantryItemsProvider);
+
+    final pantryItems = ref.watch(pantryItemsProvider);
+
     final analytics = ref.watch(analyticsProvider);
-    final notifications = ref.watch(notificationsProvider).value ?? const [];
-    final pantryItems = pantry.value ?? const <PantryItem>[];
+
+    final notifications = ref.watch(notificationsProvider);
+
     final generatedAlerts = ref
         .watch(notificationServiceProvider)
         .expirationAlerts(pantryItems);
+
     final userInitial = user.name.trim().isEmpty
         ? '?'
         : user.name.characters.first.toUpperCase();
@@ -29,6 +35,7 @@ class DashboardScreen extends ConsumerWidget {
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(pantryItemsProvider);
+
           ref.invalidate(analyticsProvider);
         },
         child: ListView(
@@ -61,6 +68,7 @@ class DashboardScreen extends ConsumerWidget {
                   child: IconButton.filledTonal(
                     onPressed: () async {
                       await ref.read(notificationServiceProvider).initialize();
+
                       if (context.mounted) {
                         _showNotifications(
                           context,
@@ -77,197 +85,173 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 24),
-            analytics.when(
-              data: (summary) => LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  final crossAxisCount = width > 1100
-                      ? 4
-                      : width > 680
-                      ? 2
-                      : 1;
-                  return GridView.count(
-                    crossAxisCount: crossAxisCount,
-                    childAspectRatio: width > 680 ? 2.25 : 2.9,
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 16,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      DashboardCard(
-                        title: 'Predicted Monthly Spend',
-                        value: summary.monthlyPrediction,
-                        prefix: 'PHP ',
-                        icon: Icons.account_balance_wallet,
-                        color: const Color(0xFF2563EB),
-                      ),
-                      DashboardCard(
-                        title: 'Waste Risk Score',
-                        value: summary.wasteScore.toDouble(),
-                        suffix: ' / 100',
-                        icon: Icons.warning_amber,
-                        color: const Color(0xFFEF4444),
-                      ),
-                      DashboardCard(
-                        title: 'Items Expiring This Week',
-                        value:
-                            pantry.value
-                                ?.where(
-                                  (item) =>
-                                      item.daysUntilExpiry <= 7 &&
-                                      item.daysUntilExpiry >= 0,
-                                )
-                                .length
-                                .toDouble() ??
-                            0,
-                        icon: Icons.calendar_month,
-                        color: const Color(0xFFF59E0B),
-                      ),
-                      DashboardCard(
-                        title: 'Budget Saved',
-                        value: summary.budgetSaved,
-                        prefix: 'PHP ',
-                        icon: Icons.savings,
-                        color: const Color(0xFF16A34A),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              loading: () => const SkeletonLoader(height: 220),
-              error: (error, _) => Text(error.toString()),
-            ),
-            const SizedBox(height: 18),
-            pantry.when(
-              data: (items) => LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth > 920;
-                  final wasted = [
-                    (
-                      name: 'Milk',
-                      percent: 0.68,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+
+                final crossAxisCount = width > 1100
+                    ? 4
+                    : width > 680
+                    ? 2
+                    : 1;
+
+                return GridView.count(
+                  crossAxisCount: crossAxisCount,
+                  childAspectRatio: width > 680 ? 2.25 : 2.9,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    DashboardCard(
+                      title: 'Predicted Monthly Spend',
+                      value: analytics.monthlyPrediction,
+                      prefix: 'PHP ',
+                      icon: Icons.account_balance_wallet,
                       color: const Color(0xFF2563EB),
                     ),
-                    (
-                      name: 'Banana',
-                      percent: 0.54,
+                    DashboardCard(
+                      title: 'Waste Risk Score',
+                      value: analytics.wasteScore.toDouble(),
+                      suffix: ' / 100',
+                      icon: Icons.warning_amber,
+                      color: const Color(0xFFEF4444),
+                    ),
+                    DashboardCard(
+                      title: 'Items Expiring This Week',
+                      value: pantryItems
+                          .where(
+                            (item) =>
+                                item.daysUntilExpiry <= 7 &&
+                                item.daysUntilExpiry >= 0,
+                          )
+                          .length
+                          .toDouble(),
+                      icon: Icons.calendar_month,
                       color: const Color(0xFFF59E0B),
                     ),
-                    (
-                      name: 'Leafy Greens',
-                      percent: 0.79,
+                    DashboardCard(
+                      title: 'Budget Saved',
+                      value: analytics.budgetSaved,
+                      prefix: 'PHP ',
+                      icon: Icons.savings,
                       color: const Color(0xFF16A34A),
                     ),
-                  ];
-                  final topWasted = SectionCard(
-                    title: 'Top Wasted Items',
-                    height: 320,
-                    child: Column(
-                      children: [
-                        for (final item in wasted)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 18),
-                            child: _WasteRow(
-                              name: item.name,
-                              percent: item.percent,
-                              color: item.color,
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                  final plan = SectionCard(
-                    title: 'Best Budget Plan',
-                    height: 320,
-                    action: FilledButton.icon(
-                      onPressed: () {
-                        ref
-                            .read(budgetPlanProvider.notifier)
-                            .set(
-                              ref
-                                  .read(aiInsightServiceProvider)
-                                  .generatePlan(items),
-                            );
-                      },
-                      icon: const Icon(Icons.auto_awesome),
-                      label: const Text('Generate New Plan'),
-                    ),
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        for (final text in ref.watch(budgetPlanProvider))
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle,
-                                  color: Color(0xFF16A34A),
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    text,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodyLarge,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                  return wide
-                      ? Row(
-                          children: [
-                            Expanded(child: topWasted),
-                            const SizedBox(width: 18),
-                            Expanded(child: plan),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            topWasted,
-                            const SizedBox(height: 18),
-                            plan,
-                          ],
-                        );
-                },
-              ),
-              loading: () => const SkeletonLoader(height: 320),
-              error: (error, _) => Text(error.toString()),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 18),
-            pantry.maybeWhen(
-              data: (items) => SectionCard(
-                title: 'Consume First',
-                height: 230,
-                child: ListView(
-                  children: items
-                      .where(
-                        (item) =>
-                            item.status == PantryStatus.expiringSoon ||
-                            item.status == PantryStatus.expired,
-                      )
-                      .map(
-                        (item) => ListTile(
-                          leading: const Icon(Icons.restaurant),
-                          title: Text(item.name),
-                          subtitle: Text(
-                            item.daysUntilExpiry < 0
-                                ? 'Expired'
-                                : 'Expires in ${item.daysUntilExpiry} days',
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth > 920;
+
+                final wasted = [
+                  (name: 'Milk', percent: 0.68, color: const Color(0xFF2563EB)),
+                  (
+                    name: 'Banana',
+                    percent: 0.54,
+                    color: const Color(0xFFF59E0B),
+                  ),
+                  (
+                    name: 'Leafy Greens',
+                    percent: 0.79,
+                    color: const Color(0xFF16A34A),
+                  ),
+                ];
+
+                final topWasted = SectionCard(
+                  title: 'Top Wasted Items',
+                  height: 320,
+                  child: Column(
+                    children: [
+                      for (final item in wasted)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 18),
+                          child: _WasteRow(
+                            name: item.name,
+                            percent: item.percent,
+                            color: item.color,
                           ),
                         ),
+                    ],
+                  ),
+                );
+
+                final plan = SectionCard(
+                  title: 'Best Budget Plan',
+                  height: 320,
+                  action: FilledButton.icon(
+                    onPressed: () {
+                      ref.read(budgetPlanProvider.notifier).set([
+                        'Buy only what you need this week.',
+                        'Prioritize expiring items first.',
+                        'Reduce duplicate pantry purchases.',
+                      ]);
+                    },
+                    icon: const Icon(Icons.auto_awesome),
+                    label: const Text('Generate New Plan'),
+                  ),
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final text in ref.watch(budgetPlanProvider))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.check_circle,
+                                color: Color(0xFF16A34A),
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(text)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+
+                return wide
+                    ? Row(
+                        children: [
+                          Expanded(child: topWasted),
+                          const SizedBox(width: 18),
+                          Expanded(child: plan),
+                        ],
                       )
-                      .toList(),
-                ),
+                    : Column(
+                        children: [topWasted, const SizedBox(height: 18), plan],
+                      );
+              },
+            ),
+            const SizedBox(height: 18),
+            SectionCard(
+              title: 'Consume First',
+              height: 230,
+              child: ListView(
+                children: pantryItems
+                    .where(
+                      (item) =>
+                          item.status == PantryStatus.expiringSoon ||
+                          item.status == PantryStatus.expired,
+                    )
+                    .map(
+                      (item) => ListTile(
+                        leading: const Icon(Icons.restaurant),
+                        title: Text(item.name),
+                        subtitle: Text(
+                          item.daysUntilExpiry < 0
+                              ? 'Expired'
+                              : 'Expires in ${item.daysUntilExpiry} days',
+                        ),
+                      ),
+                    )
+                    .toList(),
               ),
-              orElse: () => const SizedBox.shrink(),
             ),
           ],
         ),
@@ -299,6 +283,7 @@ class DashboardScreen extends ConsumerWidget {
             itemBuilder: (context, index) {
               if (index >= notifications.length) {
                 final alert = generatedAlerts[index - notifications.length];
+
                 return ListTile(
                   leading: const Icon(Icons.warning_amber_outlined),
                   title: const Text('Pantry alert'),
@@ -307,6 +292,7 @@ class DashboardScreen extends ConsumerWidget {
               }
 
               final notification = notifications[index];
+
               return ListTile(
                 leading: Icon(
                   notification.isRead

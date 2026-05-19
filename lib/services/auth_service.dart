@@ -1,38 +1,50 @@
-import 'package:firebase_auth/firebase_auth.dart';
-
-import '../core/firebase_bootstrap.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthService {
-  FirebaseAuth? get _auth =>
-      FirebaseBootstrap.configured ? FirebaseAuth.instance : null;
+  final SupabaseClient _supabase = Supabase.instance.client;
 
-  Stream<User?> authStateChanges() =>
-      _auth?.authStateChanges() ?? const Stream.empty();
+  Future<void> signIn({required String email, required String password}) async {
+    try {
+      final response = await _supabase.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
 
-  Future<void> signIn(String email, String password) async {
-    final auth = _auth;
-    if (auth == null) return;
-    await auth.signInWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
+      if (response.user == null) {
+        throw Exception('Login failed. Please verify your credentials.');
+      }
+    } on AuthException catch (error) {
+      throw Exception(error.message);
+    }
   }
 
-  Future<void> register(String email, String password) async {
-    final auth = _auth;
-    if (auth == null) return;
-    final credential = await auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-    await credential.user?.sendEmailVerification();
+  Future<void> register({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final response = await _supabase.auth.signUp(
+        email: email,
+        password: password,
+      );
+
+      if (response.user == null) {
+        throw Exception('Registration failed. Please try again later.');
+      }
+    } on AuthException catch (error) {
+      throw Exception(error.message);
+    }
   }
 
   Future<void> resetPassword(String email) async {
-    final auth = _auth;
-    if (auth == null) return;
-    await auth.sendPasswordResetEmail(email: email.trim());
+    await _supabase.auth.resetPasswordForEmail(email);
   }
 
-  Future<void> signOut() async => _auth?.signOut();
+  Future<void> signOut() async {
+    await _supabase.auth.signOut();
+  }
+
+  User? get currentUser => _supabase.auth.currentUser;
+
+  bool get isLoggedIn => currentUser != null;
 }

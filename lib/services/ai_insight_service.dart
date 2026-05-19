@@ -48,4 +48,8 @@ class AiInsightService {
       'Buying in smaller quantities may reduce waste for fruit and leafy greens.',
     ];
   }
+
+  Object? generateInsights(List<PantryItem> pantry) {
+    return null;
+  }
 }

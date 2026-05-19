@@ -51,7 +51,14 @@ class Settings(BaseSettings):
 
     # API settings
     max_upload_size: int = Field(default=10 * 1024 * 1024, alias="MAX_UPLOAD_SIZE")  # 10 MB
-    local_upload_dir: str = Field(default="uploads", alias="LOCAL_UPLOAD_DIR")
+    local_upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
+
+    # Database Echo (for SQLAlchemy logging)
+    database_echo: bool = Field(default=False, alias="DATABASE_ECHO")
+
+    # Supabase settings
+    supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
+    supabase_key: str | None = Field(default=None, alias="SUPABASE_KEY")
 
     # AI settings
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
@@ -66,6 +73,9 @@ class Settings(BaseSettings):
         default=48,
         alias="EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS",
     )
+
+    # Logging
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

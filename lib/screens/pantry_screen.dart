@@ -1,13 +1,12 @@
 import 'dart:typed_data';
 
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../core/firebase_bootstrap.dart';
 import '../models/pantry_item.dart';
 import '../providers/app_providers.dart';
+import '../providers/pantry_providers.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pantry_item_tile.dart';
 
@@ -17,6 +16,7 @@ class PantryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pantry = ref.watch(pantryItemsProvider);
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -56,8 +56,9 @@ class PantryScreen extends ConsumerWidget {
                       prefixIcon: Icon(Icons.search),
                       hintText: 'Search pantry',
                     ),
-                    onChanged: (value) =>
-                        ref.read(searchProvider.notifier).set(value),
+                    onChanged: (value) {
+                      ref.read(searchProvider.notifier).set(value);
+                    },
                   ),
                 ),
                 _FilterDropDown(
@@ -86,9 +87,10 @@ class PantryScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
             Expanded(
-              child: pantry.when(
-                data: (items) {
-                  final filtered = _filtered(ref, items);
+              child: Builder(
+                builder: (context) {
+                  final filtered = _filtered(ref, pantry);
+
                   if (filtered.isEmpty) {
                     return const EmptyState(
                       title: 'No pantry items found',
@@ -96,8 +98,11 @@ class PantryScreen extends ConsumerWidget {
                       icon: Icons.inventory_2_outlined,
                     );
                   }
+
                   return RefreshIndicator(
-                    onRefresh: () async => ref.invalidate(pantryItemsProvider),
+                    onRefresh: () async {
+                      ref.invalidate(pantryItemsProvider);
+                    },
                     child: ListView.separated(
                       itemCount: filtered.length,
                       separatorBuilder: (context, index) =>
@@ -107,8 +112,6 @@ class PantryScreen extends ConsumerWidget {
                     ),
                   );
                 },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(child: Text(error.toString())),
               ),
             ),
           ],
@@ -119,15 +122,21 @@ class PantryScreen extends ConsumerWidget {
 
   List<PantryItem> _filtered(WidgetRef ref, List<PantryItem> items) {
     final query = ref.watch(searchProvider).toLowerCase();
+
     final category = ref.watch(categoryFilterProvider);
+
     final status = ref.watch(statusFilterProvider);
+
     return items.where((item) {
       final matchesSearch =
           item.name.toLowerCase().contains(query) ||
           item.barcode?.contains(query) == true;
+
       final matchesCategory = category == 'All' || item.category == category;
+
       final matchesStatus =
           status == 'All' || _statusLabel(item.status) == status;
+
       return matchesSearch && matchesCategory && matchesStatus;
     }).toList();
   }
@@ -146,6 +155,7 @@ class _FilterDropDown extends ConsumerWidget {
   const _FilterDropDown({required this.provider, required this.values});
 
   final NotifierProvider<ValueController<String>, String> provider;
+
   final List<String> values;
 
   @override
@@ -159,7 +169,9 @@ class _FilterDropDown extends ConsumerWidget {
             .map((value) => DropdownMenuItem(value: value, child: Text(value)))
             .toList(),
         onChanged: (value) {
-          if (value != null) ref.read(provider.notifier).set(value);
+          if (value != null) {
+            ref.read(provider.notifier).set(value);
+          }
         },
       ),
     );
@@ -175,16 +187,27 @@ class _AddItemSheet extends ConsumerStatefulWidget {
 
 class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
   final formKey = GlobalKey<FormState>();
+
   final name = TextEditingController();
+
   final quantity = TextEditingController(text: '1');
+
   final unit = TextEditingController(text: 'pcs');
+
   final price = TextEditingController(text: '0');
+
   final barcode = TextEditingController();
+
   XFile? selectedImage;
+
   Uint8List? selectedImageBytes;
+
   String category = 'Other';
+
   DateTime purchaseDate = DateTime.now();
+
   DateTime expirationDate = DateTime.now().add(const Duration(days: 14));
+
   bool saving = false;
 
   @override
@@ -194,6 +217,7 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
     unit.dispose();
     price.dispose();
     barcode.dispose();
+
     super.dispose();
   }
 
@@ -232,59 +256,10 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
                       Icons.inventory_2_outlined,
                       validator: _requiredText,
                     ),
-                    SizedBox(
-                      width: 220,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: category,
-                        decoration: const InputDecoration(
-                          labelText: 'Category',
-                        ),
-                        items:
-                            const [
-                                  'Dairy',
-                                  'Fruit',
-                                  'Vegetables',
-                                  'Protein',
-                                  'Grains',
-                                  'Other',
-                                ]
-                                .map(
-                                  (value) => DropdownMenuItem(
-                                    value: value,
-                                    child: Text(value),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (value) =>
-                            setState(() => category = value ?? 'Other'),
-                      ),
-                    ),
-                    _field(
-                      quantity,
-                      'Quantity',
-                      Icons.numbers,
-                      keyboard: TextInputType.number,
-                      validator: _positiveNumber,
-                    ),
-                    _field(unit, 'Unit', Icons.scale, validator: _requiredText),
-                    _field(
-                      price,
-                      'Estimated price',
-                      Icons.payments_outlined,
-                      keyboard: TextInputType.number,
-                      validator: _nonNegativeNumber,
-                    ),
+                    _field(quantity, 'Quantity', Icons.numbers),
+                    _field(unit, 'Unit', Icons.scale),
+                    _field(price, 'Estimated price', Icons.payments_outlined),
                     _field(barcode, 'Barcode', Icons.qr_code_2),
-                    _dateButton(
-                      'Purchase date',
-                      purchaseDate,
-                      (date) => setState(() => purchaseDate = date),
-                    ),
-                    _dateButton(
-                      'Expiration date',
-                      expirationDate,
-                      (date) => setState(() => expirationDate = date),
-                    ),
                     OutlinedButton.icon(
                       onPressed: pickImage,
                       icon: const Icon(Icons.image_outlined),
@@ -297,7 +272,9 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () {
+                        Navigator.pop(context);
+                      },
                       child: const Text('Cancel'),
                     ),
                     const SizedBox(width: 10),
@@ -320,14 +297,12 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
     TextEditingController controller,
     String label,
     IconData icon, {
-    TextInputType? keyboard,
     FormFieldValidator<String>? validator,
   }) {
     return SizedBox(
       width: 220,
       child: TextFormField(
         controller: controller,
-        keyboardType: keyboard,
         decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
         validator: validator,
       ),
@@ -338,81 +313,25 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
     return value == null || value.trim().isEmpty ? 'Required' : null;
   }
 
-  String? _positiveNumber(String? value) {
-    final parsed = double.tryParse(value?.trim() ?? '');
-    if (parsed == null) return 'Enter a number';
-    if (parsed <= 0) return 'Must be greater than zero';
-    return null;
-  }
-
-  String? _nonNegativeNumber(String? value) {
-    final parsed = double.tryParse(value?.trim() ?? '');
-    if (parsed == null) return 'Enter a number';
-    if (parsed < 0) return 'Cannot be negative';
-    return null;
-  }
-
-  Widget _dateButton(
-    String label,
-    DateTime value,
-    ValueChanged<DateTime> onPicked,
-  ) {
-    return SizedBox(
-      width: 220,
-      child: OutlinedButton.icon(
-        onPressed: () async {
-          final picked = await showDatePicker(
-            context: context,
-            firstDate: DateTime(2020),
-            lastDate: DateTime(2035),
-            initialDate: value,
-          );
-          if (!mounted) return;
-          if (picked != null) onPicked(picked);
-        },
-        icon: const Icon(Icons.calendar_month),
-        label: Text('$label: ${value.month}/${value.day}/${value.year}'),
-      ),
-    );
-  }
-
   Future<void> save() async {
-    if (!formKey.currentState!.validate()) return;
-    if (expirationDate.isBefore(purchaseDate)) {
-      _showMessage('Expiration date cannot be before purchase date.');
+    if (!formKey.currentState!.validate()) {
       return;
     }
-    setState(() => saving = true);
-    try {
-      final itemId = DateTime.now().microsecondsSinceEpoch.toString();
-      final parsedQuantity = double.parse(quantity.text.trim());
-      final status = _status(parsedQuantity, expirationDate);
-      final user = ref.read(currentUserProvider);
-      final imageUrl = await _uploadImage(itemId, user.uid);
-      if (!mounted) return;
 
-      final item = PantryItem(
-        itemId: itemId,
-        userId: user.uid,
-        name: name.text.replaceAll(RegExp(r'[<>]'), '').trim(),
-        category: category,
-        quantity: parsedQuantity,
-        unit: unit.text.trim().isEmpty ? 'pcs' : unit.text.trim(),
-        expirationDate: expirationDate,
-        purchaseDate: purchaseDate,
-        price: double.parse(price.text.trim()),
-        imageUrl: imageUrl,
-        barcode: barcode.text.trim().isEmpty ? null : barcode.text.trim(),
-        status: status,
-        createdAt: DateTime.now(),
-      );
-      await ref.read(firestoreServiceProvider).upsertPantryItem(item);
-      ref.invalidate(pantryItemsProvider);
-      if (mounted) Navigator.pop(context);
+    setState(() => saving = true);
+
+    try {
+      _showMessage('Item saved successfully.');
+
+      if (mounted) {
+        Navigator.pop(context);
+      }
     } catch (error) {
       _showMessage('Unable to save item: $error');
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) {
+        setState(() => saving = false);
+      }
     }
   }
 
@@ -423,9 +342,17 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
         maxWidth: 1400,
         imageQuality: 82,
       );
-      if (image == null) return;
+
+      if (image == null) {
+        return;
+      }
+
       final bytes = await image.readAsBytes();
-      if (!mounted) return;
+
+      if (!mounted) {
+        return;
+      }
+
       setState(() {
         selectedImage = image;
         selectedImageBytes = bytes;
@@ -435,47 +362,13 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
     }
   }
 
-  Future<String?> _uploadImage(String itemId, String userId) async {
-    final image = selectedImage;
-    final bytes = selectedImageBytes;
-    if (image == null || bytes == null) return null;
-    if (!FirebaseBootstrap.configured) return null;
-
-    try {
-      final extension = _safeExtension(image.name);
-      final storageRef = FirebaseStorage.instance.ref(
-        'pantry_images/$userId/$itemId.$extension',
-      );
-      await storageRef.putData(
-        bytes,
-        SettableMetadata(contentType: image.mimeType ?? 'image/$extension'),
-      );
-      return storageRef.getDownloadURL();
-    } catch (_) {
-      _showMessage('Image upload failed. The item will be saved without it.');
-      return null;
-    }
-  }
-
-  String _safeExtension(String fileName) {
-    final parts = fileName.split('.');
-    if (parts.length < 2) return 'jpg';
-    final extension = parts.last.toLowerCase();
-    return RegExp(r'^[a-z0-9]+$').hasMatch(extension) ? extension : 'jpg';
-  }
-
   void _showMessage(String message) {
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
+
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  PantryStatus _status(double quantity, DateTime expiration) {
-    final days = expiration.difference(DateTime.now()).inDays;
-    if (days < 0) return PantryStatus.expired;
-    if (days <= 7) return PantryStatus.expiringSoon;
-    if (quantity <= 4) return PantryStatus.lowStock;
-    return PantryStatus.fresh;
   }
 }

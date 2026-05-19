@@ -124,9 +124,8 @@ class _Sidebar extends ConsumerWidget {
             label: 'Log Out',
             selected: false,
             collapsed: collapsed,
-            onTap: () {
-              ref.read(sessionProvider.notifier).set(false);
-              ref.read(authServiceProvider).signOut();
+            onTap: () async {
+              await ref.read(authServiceProvider).signOut();
             },
           ),
         ],

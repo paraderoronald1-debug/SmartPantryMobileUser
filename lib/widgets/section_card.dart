@@ -43,7 +43,7 @@ class SectionCard extends StatelessWidget {
                   ),
                 ),
               ),
-              ?action,
+              action ?? const SizedBox.shrink(),
             ],
           ),
           const SizedBox(height: 16),
