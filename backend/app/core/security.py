@@ -1,32 +1,22 @@
-from datetime import datetime, timedelta, timezone
-from typing import Any
+"""Security utilities - consolidated from jwt_utils."""
+from app.core.jwt_utils import (
+    create_access_token,
+    create_refresh_token,
+    decode_access_token,
+    decode_refresh_token,
+    get_token_expiry,
+    hash_password,
+    password_context,
+    verify_password,
+)
 
-from jose import JWTError, jwt
-from passlib.context import CryptContext
-
-from app.core.config import settings
-
-password_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-
-def hash_password(password: str) -> str:
-    return password_context.hash(password)
-
-
-def verify_password(password: str, password_hash: str) -> bool:
-    return password_context.verify(password, password_hash)
-
-
-def create_access_token(subject: str, role: str, expires_delta: timedelta | None = None) -> str:
-    expires = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
-    )
-    payload = {"sub": subject, "role": role, "exp": expires}
-    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
-
-
-def decode_access_token(token: str) -> dict[str, Any]:
-    try:
-        return jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
-    except JWTError as exc:
-        raise ValueError("Invalid or expired token") from exc
+__all__ = [
+    "hash_password",
+    "verify_password",
+    "create_access_token",
+    "create_refresh_token",
+    "decode_access_token",
+    "decode_refresh_token",
+    "get_token_expiry",
+    "password_context",
+]
