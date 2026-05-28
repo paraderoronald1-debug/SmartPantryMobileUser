@@ -39,15 +39,15 @@ class SectionCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                        fontWeight: FontWeight.w800,
+                      ),
                 ),
               ),
               action ?? const SizedBox.shrink(),
             ],
           ),
           const SizedBox(height: 16),
-          Expanded(child: child),
+          if (height != null) Expanded(child: child) else child,
         ],
       ),
     );

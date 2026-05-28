@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../services/supabase_response_utils.dart';
 
 enum PantryStatus { fresh, expiringSoon, expired, lowStock }
 
@@ -6,63 +7,87 @@ enum PantryStatus { fresh, expiringSoon, expired, lowStock }
 class PantryItem {
   const PantryItem({
     required this.itemId,
-    required this.userId,
-    required this.name,
+    required this.householdId,
+    required this.addedBy,
+    required this.itemName,
     required this.category,
     required this.quantity,
     required this.unit,
     required this.expirationDate,
-    required this.purchaseDate,
     required this.price,
     required this.status,
     required this.createdAt,
-    this.imageUrl,
-    this.barcode,
   });
 
   final String itemId;
-  final String userId;
-  final String name;
+  final String householdId;
+  final String addedBy;
+  final String itemName;
   final String category;
   final double quantity;
   final String unit;
   final DateTime expirationDate;
-  final DateTime purchaseDate;
   final double price;
-  final String? imageUrl;
-  final String? barcode;
   final PantryStatus status;
   final DateTime createdAt;
 
-  int get daysUntilExpiry => expirationDate.difference(DateTime.now()).inDays;
+  String get name => itemName;
+
+  int get daysUntilExpiry {
+    final today = _dateOnly(DateTime.now());
+    return _dateOnly(expirationDate).difference(today).inDays;
+  }
+
+  static DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  static PantryStatus evaluateStatus({
+    required double quantity,
+    required DateTime expirationDate,
+    double lowStockThreshold = 3,
+    DateTime? now,
+  }) {
+    final today = _dateOnly(now ?? DateTime.now());
+    final expiry = _dateOnly(expirationDate);
+
+    if (expiry.isBefore(today)) {
+      return PantryStatus.expired;
+    }
+
+    if (quantity <= lowStockThreshold) {
+      return PantryStatus.lowStock;
+    }
+
+    if (expiry.difference(today).inDays <= 7) {
+      return PantryStatus.expiringSoon;
+    }
+
+    return PantryStatus.fresh;
+  }
 
   PantryItem copyWith({
     String? itemId,
-    String? userId,
-    String? name,
+    String? householdId,
+    String? addedBy,
+    String? itemName,
     String? category,
     double? quantity,
     String? unit,
     DateTime? expirationDate,
-    DateTime? purchaseDate,
     double? price,
-    String? imageUrl,
-    String? barcode,
     PantryStatus? status,
     DateTime? createdAt,
   }) {
     return PantryItem(
       itemId: itemId ?? this.itemId,
-      userId: userId ?? this.userId,
-      name: name ?? this.name,
+      householdId: householdId ?? this.householdId,
+      addedBy: addedBy ?? this.addedBy,
+      itemName: itemName ?? this.itemName,
       category: category ?? this.category,
       quantity: quantity ?? this.quantity,
       unit: unit ?? this.unit,
       expirationDate: expirationDate ?? this.expirationDate,
-      purchaseDate: purchaseDate ?? this.purchaseDate,
       price: price ?? this.price,
-      imageUrl: imageUrl ?? this.imageUrl,
-      barcode: barcode ?? this.barcode,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -70,19 +95,45 @@ class PantryItem {
 
   Map<String, dynamic> toMap() {
     return {
-      'itemId': itemId,
-      'userId': userId,
-      'name': name.trim(),
+      'id': itemId,
+      'household_id': householdId,
+      'added_by': addedBy,
+      'item_name': itemName.trim(),
       'category': category,
       'quantity': quantity,
       'unit': unit,
-      'expirationDate': expirationDate.toIso8601String(),
-      'purchaseDate': purchaseDate.toIso8601String(),
+      'expiration_date': expirationDate.toIso8601String(),
       'price': price,
-      'imageUrl': imageUrl,
-      'barcode': barcode,
-      'status': status.name,
-      'createdAt': createdAt.toIso8601String(),
+      'status': status.dbValue,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  Map<String, dynamic> toSupabaseInsert() {
+    return {
+      'household_id': householdId,
+      'added_by': addedBy,
+      'item_name': itemName.trim(),
+      'category': category,
+      'quantity': quantity,
+      'unit': unit.trim(),
+      'price': price,
+      'expiration_date': _dateOnly(expirationDate).toIso8601String(),
+      'status': status.dbValue,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  Map<String, dynamic> toSupabaseUpdate() {
+    return {
+      'added_by': addedBy,
+      'item_name': itemName.trim(),
+      'category': category,
+      'quantity': quantity,
+      'unit': unit.trim(),
+      'price': price,
+      'expiration_date': _dateOnly(expirationDate).toIso8601String(),
+      'status': status.dbValue,
     };
   }
 
@@ -107,28 +158,74 @@ class PantryItem {
       return double.tryParse(value?.toString() ?? '') ?? 0;
     }
 
-    return PantryItem(
-      itemId: map['itemId']?.toString() ?? '',
-      userId: map['userId']?.toString() ?? '',
-      name: map['name']?.toString() ?? 'Unnamed item',
-      category: map['category']?.toString() ?? 'Other',
-      quantity: readDouble(map['quantity']),
-      unit: map['unit']?.toString() ?? 'pcs',
-      expirationDate: readDate(map['expirationDate']),
-      purchaseDate: readDate(map['purchaseDate']),
-      price: readDouble(map['price']),
-      imageUrl: map['imageUrl']?.toString(),
-      barcode: map['barcode']?.toString(),
-      status: PantryStatus.values.firstWhere(
-        (status) => status.name == map['status'],
-        orElse: () => PantryStatus.fresh,
+    String? readString(String snakeCase, String camelCase) {
+      final value = map[snakeCase] ??
+          map[camelCase] ??
+          readNestedField(map, snakeCase, camelCase);
+      return value?.toString();
+    }
+
+    final quantity = readDouble(map['quantity']);
+    final expirationDate =
+        readDate(map['expiration_date'] ?? map['expirationDate']);
+    final status = PantryStatusX.fromDatabaseValue(
+      map['status']?.toString(),
+      fallback: evaluateStatus(
+        quantity: quantity,
+        expirationDate: expirationDate,
       ),
-      createdAt: readDate(map['createdAt']),
+    );
+
+    return PantryItem(
+      itemId: readString('id', 'itemId') ?? '',
+      householdId: readString('household_id', 'householdId') ?? '',
+      addedBy: readString('added_by', 'addedBy') ?? '',
+      itemName: readString('item_name', 'itemName') ?? 'Unnamed item',
+      category: map['category']?.toString() ?? 'Other',
+      quantity: quantity,
+      unit: map['unit']?.toString() ?? 'pcs',
+      expirationDate: expirationDate,
+      price: readDouble(map['price'] ?? map['price']),
+      status: status,
+      createdAt: readDate(map['created_at'] ?? map['createdAt']),
     );
   }
 
   @override
   String toString() {
-    return 'PantryItem(name: $name, quantity: $quantity)';
+    return 'PantryItem(itemName: $itemName, quantity: $quantity)';
+  }
+}
+
+extension PantryStatusX on PantryStatus {
+  String get dbValue {
+    return switch (this) {
+      PantryStatus.fresh => 'fresh',
+      PantryStatus.expiringSoon => 'expiring_soon',
+      PantryStatus.expired => 'expired',
+      PantryStatus.lowStock => 'low_stock',
+    };
+  }
+
+  String get label {
+    return switch (this) {
+      PantryStatus.fresh => 'Fresh',
+      PantryStatus.expiringSoon => 'Expiring Soon',
+      PantryStatus.expired => 'Expired',
+      PantryStatus.lowStock => 'Low Stock',
+    };
+  }
+
+  static PantryStatus fromDatabaseValue(
+    String? value, {
+    PantryStatus fallback = PantryStatus.fresh,
+  }) {
+    return switch (value) {
+      'fresh' => PantryStatus.fresh,
+      'expiring_soon' || 'expiringSoon' => PantryStatus.expiringSoon,
+      'expired' => PantryStatus.expired,
+      'low_stock' || 'lowStock' => PantryStatus.lowStock,
+      _ => fallback,
+    };
   }
 }

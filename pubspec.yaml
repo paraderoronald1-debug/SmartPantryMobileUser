@@ -1,37 +1,66 @@
 name: smart_pantry
-description: "Smart Pantry production-ready Flutter app."
+
+description: "AI-powered Smart Pantry and Grocery Budget Optimization System"
 
 publish_to: 'none'
 
 version: 1.0.0+1
 
 environment:
-  sdk: ">=3.11.0 <4.0.0"
+  sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
 
+  # UI
   cupertino_icons: ^1.0.8
-  dio: ^5.4.0
-  fl_chart: ^1.1.1
-  flutter_dotenv: ^5.1.0
-  flutter_riverpod: ^3.0.3
-  go_router: ^13.2.5
-  image_picker: ^1.2.1
   intl: ^0.20.2
-  shared_preferences: ^2.3.2
+
+  # State Management
+  flutter_riverpod: ^3.0.3
+
+  # Routing
+  go_router: ^16.0.0
+
+  # Backend / API
   supabase_flutter: ^2.11.0
-  syncfusion_flutter_charts: ^31.2.18
+  dio: ^5.9.0
+  http: ^1.6.0
+  flutter_dotenv: ^5.2.1
+
+  # Barcode Scanner
+  mobile_scanner: ^5.2.3
+
+  # Storage / Media
+  image_picker: ^1.2.0
+  cached_network_image: ^3.4.1
+
+  # Charts / Analytics
+  fl_chart: ^1.1.1
+  syncfusion_flutter_charts: ^31.2.5
+
+  # Utilities
+  uuid: ^4.5.1
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.13.0
 
 flutter:
   uses-material-design: true
 
   assets:
     - .env
+    - assets/icon.png
+
+flutter_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#ffffff"
+  adaptive_icon_foreground: "assets/icon.png"

@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/analytics_summary.dart';
 import '../models/notification_model.dart';
 import '../models/pantry_item.dart';
+import '../providers/ai_providers.dart';
 import '../providers/analytics_providers.dart';
 import '../providers/app_providers.dart';
 import '../providers/notification_providers.dart';
 import '../providers/pantry_providers.dart';
+import '../services/error_handler.dart';
 import '../widgets/dashboard_card.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -16,27 +20,112 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
+    final pantryItemsAsync = ref.watch(pantryItemsProvider);
+    final analyticsAsync = ref.watch(analyticsProvider);
+    final notificationsAsync = ref.watch(notificationsProvider);
 
-    final pantryItems = ref.watch(pantryItemsProvider);
+    final pantryItems = pantryItemsAsync.maybeWhen(
+      data: (value) => value,
+      orElse: () => const <PantryItem>[],
+    );
+    final analytics = analyticsAsync.maybeWhen(
+      data: (value) => value,
+      orElse: () => AnalyticsSummary.empty,
+    );
+    final notifications = notificationsAsync.maybeWhen(
+      data: (value) => value,
+      orElse: () => const <PantryNotification>[],
+    );
+    final household = ref
+        .watch(currentHouseholdProvider)
+        .maybeWhen(data: (value) => value, orElse: () => null);
+    final aiInsightsAsync = ref.watch(aiInsightsProvider);
+    final aiRefreshState = ref.watch(aiPlanRefreshProvider);
+    final aiRefreshing = aiRefreshState.isLoading;
+    final planItems = aiInsightsAsync.when(
+      data: (insights) {
+        if (insights.isEmpty) {
+          return const [
+            'No AI insights yet. Refresh to generate recommendations.',
+          ];
+        }
 
-    final analytics = ref.watch(analyticsProvider);
+        return insights
+            .map((insight) => '${insight.title}: ${insight.description}')
+            .toList(growable: false);
+      },
+      loading: () => const ['Loading AI insights...'],
+      error: (error, _) => ['Unable to load AI insights.'],
+    );
+    final loadError = pantryItemsAsync.maybeWhen<Object?>(
+      error: (error, _) => error,
+      orElse: () => null,
+    );
 
-    final notifications = ref.watch(notificationsProvider);
-
-    final generatedAlerts = ref
-        .watch(notificationServiceProvider)
-        .expirationAlerts(pantryItems);
+    if (household == null) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Dashboard',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 18),
+              const Expanded(
+                child: EmptyState(
+                  title: 'Join a household to continue',
+                  message:
+                      'Connect to a shared household to access pantry items, budgets, expenses, and AI insights.',
+                  icon: Icons.group_off,
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: () =>
+                    ref.read(selectedIndexProvider.notifier).set(3),
+                icon: const Icon(Icons.group_add),
+                label: const Text('Join Household'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     final userInitial = user.name.trim().isEmpty
         ? '?'
         : user.name.characters.first.toUpperCase();
 
+    if (pantryItems.isEmpty && loadError != null) {
+      return SafeArea(
+        child: EmptyState(
+          title: 'Unable to load pantry',
+          message: loadError.toString(),
+          icon: Icons.error_outline,
+        ),
+      );
+    }
+
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: () async {
-          ref.invalidate(pantryItemsProvider);
-
-          ref.invalidate(analyticsProvider);
+          // Lightweight refresh - only refresh streams, don't invalidate expensive providers
+          try {
+            await Future.wait([
+              ref.read(pantryItemsProvider.future),
+              ref.read(householdExpensesProvider.future),
+              ref.read(monthlyBudgetProvider.future),
+            ]).timeout(const Duration(seconds: 10));
+          } catch (error) {
+            if (context.mounted) {
+              ErrorHandler.showError(context, error);
+            }
+          }
         },
         child: ListView(
           padding: const EdgeInsets.all(24),
@@ -49,7 +138,9 @@ class DashboardScreen extends ConsumerWidget {
                     children: [
                       Text(
                         'Dashboard',
-                        style: Theme.of(context).textTheme.headlineMedium
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineMedium
                             ?.copyWith(fontWeight: FontWeight.w900),
                       ),
                       const SizedBox(height: 6),
@@ -64,17 +155,15 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 Badge(
-                  label: Text('${notifications.length}'),
+                  label: Text(
+                    '${notifications.length}',
+                  ),
                   child: IconButton.filledTonal(
                     onPressed: () async {
                       await ref.read(notificationServiceProvider).initialize();
 
                       if (context.mounted) {
-                        _showNotifications(
-                          context,
-                          notifications,
-                          generatedAlerts,
-                        );
+                        _showNotifications(context, notifications);
                       }
                     },
                     icon: const Icon(Icons.notifications_outlined),
@@ -92,8 +181,8 @@ class DashboardScreen extends ConsumerWidget {
                 final crossAxisCount = width > 1100
                     ? 4
                     : width > 680
-                    ? 2
-                    : 1;
+                        ? 2
+                        : 1;
 
                 return GridView.count(
                   crossAxisCount: crossAxisCount,
@@ -145,57 +234,75 @@ class DashboardScreen extends ConsumerWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final wide = constraints.maxWidth > 920;
-
-                final wasted = [
-                  (name: 'Milk', percent: 0.68, color: const Color(0xFF2563EB)),
-                  (
-                    name: 'Banana',
-                    percent: 0.54,
-                    color: const Color(0xFFF59E0B),
-                  ),
-                  (
-                    name: 'Leafy Greens',
-                    percent: 0.79,
-                    color: const Color(0xFF16A34A),
-                  ),
-                ];
+                final wasted = _topWasteRisks(pantryItems);
 
                 final topWasted = SectionCard(
-                  title: 'Top Wasted Items',
+                  title: 'Top Waste Risks',
                   height: 320,
-                  child: Column(
-                    children: [
-                      for (final item in wasted)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 18),
-                          child: _WasteRow(
-                            name: item.name,
-                            percent: item.percent,
-                            color: item.color,
-                          ),
+                  child: wasted.isEmpty
+                      ? const EmptyState(
+                          title: 'No waste risk',
+                          message: 'No expired or expiring items right now.',
+                          icon: Icons.eco_outlined,
+                        )
+                      : Column(
+                          children: [
+                            for (final item in wasted)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 18),
+                                child: _WasteRow(
+                                  name: item.name,
+                                  percent: item.percent,
+                                  color: item.color,
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
                 );
 
                 final plan = SectionCard(
                   title: 'Best Budget Plan',
                   height: 320,
                   action: FilledButton.icon(
-                    onPressed: () {
-                      ref.read(budgetPlanProvider.notifier).set([
-                        'Buy only what you need this week.',
-                        'Prioritize expiring items first.',
-                        'Reduce duplicate pantry purchases.',
-                      ]);
-                    },
-                    icon: const Icon(Icons.auto_awesome),
-                    label: const Text('Generate New Plan'),
+                    onPressed: pantryItems.isEmpty || aiRefreshing
+                        ? null
+                        : () async {
+                            try {
+                              await ref
+                                  .read(aiPlanRefreshProvider.notifier)
+                                  .refresh(
+                                    householdId: household.id,
+                                    pantryItems: pantryItems,
+                                  );
+                              if (context.mounted) {
+                                ErrorHandler.showMessage(
+                                  context,
+                                  'AI plan refreshed.',
+                                );
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ErrorHandler.showError(context, error);
+                              }
+                            }
+                          },
+                    icon: aiRefreshing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.auto_awesome),
+                    label: const Text(
+                      'Refresh AI Plan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   child: ListView(
                     padding: EdgeInsets.zero,
                     children: [
-                      for (final text in ref.watch(budgetPlanProvider))
+                      for (final text in planItems)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 14),
                           child: Row(
@@ -207,7 +314,13 @@ class DashboardScreen extends ConsumerWidget {
                                 size: 20,
                               ),
                               const SizedBox(width: 10),
-                              Expanded(child: Text(text)),
+                              Expanded(
+                                child: Text(
+                                  text,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -232,25 +345,40 @@ class DashboardScreen extends ConsumerWidget {
             SectionCard(
               title: 'Consume First',
               height: 230,
-              child: ListView(
-                children: pantryItems
-                    .where(
-                      (item) =>
-                          item.status == PantryStatus.expiringSoon ||
-                          item.status == PantryStatus.expired,
-                    )
-                    .map(
-                      (item) => ListTile(
-                        leading: const Icon(Icons.restaurant),
-                        title: Text(item.name),
-                        subtitle: Text(
-                          item.daysUntilExpiry < 0
-                              ? 'Expired'
-                              : 'Expires in ${item.daysUntilExpiry} days',
-                        ),
-                      ),
-                    )
-                    .toList(),
+              child: Builder(
+                builder: (context) {
+                  final consumeFirst = pantryItems
+                      .where(
+                        (item) =>
+                            item.status == PantryStatus.expiringSoon ||
+                            item.status == PantryStatus.expired,
+                      )
+                      .toList(growable: false);
+
+                  if (consumeFirst.isEmpty) {
+                    return const EmptyState(
+                      title: 'Nothing urgent',
+                      message: 'No expired or expiring items right now.',
+                      icon: Icons.check_circle_outline,
+                    );
+                  }
+
+                  return ListView(
+                    children: consumeFirst
+                        .map(
+                          (item) => ListTile(
+                            leading: const Icon(Icons.restaurant),
+                            title: Text(item.name),
+                            subtitle: Text(
+                              item.daysUntilExpiry < 0
+                                  ? 'Expired'
+                                  : 'Expires in ${item.daysUntilExpiry} days',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  );
+                },
               ),
             ),
           ],
@@ -262,12 +390,11 @@ class DashboardScreen extends ConsumerWidget {
   void _showNotifications(
     BuildContext context,
     List<PantryNotification> notifications,
-    List<String> generatedAlerts,
   ) {
     showModalBottomSheet<void>(
       context: context,
       builder: (context) {
-        if (notifications.isEmpty && generatedAlerts.isEmpty) {
+        if (notifications.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(24),
             child: Text('No notifications right now.'),
@@ -278,19 +405,9 @@ class DashboardScreen extends ConsumerWidget {
           child: ListView.separated(
             shrinkWrap: true,
             padding: const EdgeInsets.all(16),
-            itemCount: notifications.length + generatedAlerts.length,
+            itemCount: notifications.length,
             separatorBuilder: (context, index) => const Divider(height: 1),
             itemBuilder: (context, index) {
-              if (index >= notifications.length) {
-                final alert = generatedAlerts[index - notifications.length];
-
-                return ListTile(
-                  leading: const Icon(Icons.warning_amber_outlined),
-                  title: const Text('Pantry alert'),
-                  subtitle: Text(alert),
-                );
-              }
-
               final notification = notifications[index];
 
               return ListTile(
@@ -307,6 +424,39 @@ class DashboardScreen extends ConsumerWidget {
         );
       },
     );
+  }
+
+  List<({String name, double percent, Color color})> _topWasteRisks(
+    List<PantryItem> items,
+  ) {
+    final riskItems = items
+        .where(
+          (item) =>
+              item.status == PantryStatus.expired ||
+              item.status == PantryStatus.expiringSoon,
+        )
+        .toList()
+      ..sort((left, right) => right.price.compareTo(left.price));
+
+    if (riskItems.isEmpty) {
+      return const [];
+    }
+
+    final maxPrice = riskItems.first.price <= 0 ? 1 : riskItems.first.price;
+    final colors = [
+      const Color(0xFFEF4444),
+      const Color(0xFFF59E0B),
+      const Color(0xFF2563EB),
+    ];
+
+    return [
+      for (var index = 0; index < riskItems.take(3).length; index++)
+        (
+          name: riskItems[index].name,
+          percent: (riskItems[index].price / maxPrice).clamp(0, 1).toDouble(),
+          color: colors[index % colors.length],
+        ),
+    ];
   }
 }
 
@@ -331,6 +481,8 @@ class _WasteRow extends StatelessWidget {
             Expanded(
               child: Text(
                 name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),

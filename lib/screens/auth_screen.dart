@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
+import '../services/error_handler.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -13,9 +14,9 @@ class AuthScreen extends ConsumerStatefulWidget {
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   final formKey = GlobalKey<FormState>();
 
-  final email = TextEditingController(text: 'admin@smartpantry.app');
+  final email = TextEditingController();
 
-  final password = TextEditingController(text: 'password123');
+  final password = TextEditingController();
 
   bool register = false;
   bool loading = false;
@@ -66,23 +67,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         const SizedBox(width: 12),
                         Text(
                           'Smart Pantry',
-                          style: Theme.of(context).textTheme.headlineSmall
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w900),
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 26),
-
                     Text(
-                      register ? 'Create household account' : 'Welcome back',
+                      register ? 'Create account' : 'Welcome back',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                            fontWeight: FontWeight.w800,
+                          ),
                     ),
-
                     const SizedBox(height: 18),
-
                     TextFormField(
                       controller: email,
                       keyboardType: TextInputType.emailAddress,
@@ -98,9 +97,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         return null;
                       },
                     ),
-
                     const SizedBox(height: 12),
-
                     TextFormField(
                       controller: password,
                       obscureText: true,
@@ -116,9 +113,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         return null;
                       },
                     ),
-
                     const SizedBox(height: 18),
-
                     FilledButton(
                       onPressed: loading ? null : submit,
                       style: FilledButton.styleFrom(
@@ -131,9 +126,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             )
                           : Text(register ? 'Register' : 'Log In'),
                     ),
-
                     const SizedBox(height: 10),
-
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
@@ -184,6 +177,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         await auth.register(
           email: email.text.trim(),
           password: password.text.trim(),
+          displayName: email.text.trim().split('@').first,
         );
 
         showMessage('Account created successfully.');
@@ -200,7 +194,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         return;
       }
     } catch (error) {
-      showMessage(error.toString());
+      ErrorHandler.showError(context, error);
     } finally {
       if (mounted) {
         setState(() {
@@ -211,12 +205,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> resetPassword() async {
+    final address = email.text.trim();
+    if (!address.contains('@')) {
+      showMessage('Enter your email address first.');
+      return;
+    }
+
     try {
-      await ref.read(authServiceProvider).resetPassword(email.text.trim());
+      await ref.read(authServiceProvider).resetPassword(address);
+
+      if (!mounted) {
+        return;
+      }
 
       showMessage('Password reset request sent.');
     } catch (error) {
-      showMessage(error.toString());
+      if (!mounted) {
+        return;
+      }
+
+      ErrorHandler.showError(context, error);
     }
   }
 
